@@ -38,7 +38,7 @@ jobs:
           corepack prepare yarn@4.x --activate
 
       - name: Install Dependencies
-        run: yarn install --immutable
+        run: yarn install --no-immutable
 
       # A tag push carries its own tag name; a manual run has to derive it from
       # package.json so the GitHub release still lands on a v* tag.
@@ -83,7 +83,7 @@ jobs:
           tag: ${{ steps.release.outputs.tag }}
           commitish: ${{ github.sha }}
           name: ${{ steps.release.outputs.tag }}
-          body: Fork release of @khafaxobsidianjago2010/baileys ${{ steps.release.outputs.version }}
+          body: Fork release of @khafaxyz2010/baileys ${{ steps.release.outputs.version }}
           files: khafapedia-baileys.tgz
           gzip: folders
           allow_override: true
