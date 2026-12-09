@@ -67,7 +67,7 @@ jobs:
       - name: Publish to npm
         run: npm publish --access public --tag khafa
         env:
-         NODE_AUTH_TOKEN: ${{ secrets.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 }}
+         NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Pack release asset
         run: |
