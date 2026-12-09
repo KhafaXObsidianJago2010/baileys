@@ -65,7 +65,7 @@ jobs:
       # npmjs.com for this package pointing at KhafaXObsidianJago2010/baileys and this
       # workflow file, with direct publishing allowed.
       - name: Publish to npm
-        run: npm publish --access public
+        run: npm publish --access public --tag khafa
         env:
          NODE_AUTH_TOKEN: ${{ secrets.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 }}
 
