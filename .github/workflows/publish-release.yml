@@ -64,7 +64,7 @@ jobs:
       # there is no NPM_TOKEN to rotate. Requires a trusted publisher on
       # npmjs.com for this package pointing at KhafaXObsidianJago2010/baileys and this
       # workflow file, with direct publishing allowed.
-      - name: Publish @khafaxobsidianjago2010/baileys to npm
+      - name: Publish @khafaxyz2010/baileys to npm
         run: |
           echo "npm $(npm --version)"
           npm publish --access public --provenance --tag latest
