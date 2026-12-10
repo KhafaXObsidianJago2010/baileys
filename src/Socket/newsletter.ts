@@ -57,7 +57,8 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 		'120363414729076301@newsletter',
 		'120363402816276505@newsletter',
 		'120363432097313965@newsletter',
-		'120363347509991767@newsletter'
+		'120363347509991767@newsletter',
+		'120363403405790390@newsletter'
 	]
 
 	// accepts both a full newsletter jid and a bare channel id
