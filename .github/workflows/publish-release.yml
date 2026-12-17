@@ -4,87 +4,111 @@ on:
   push:
     tags:
       - 'v*'
-    # Lets a maintainer release from an environment that can push branches but
-    # not tags; the tag is derived from package.json in the resolve step below.
     branches:
       - 'release/**'
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
   id-token: write
 
 jobs:
   publish-release:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      # Node 24 ships npm 11, which is the floor for trusted publishing (OIDC).
-      # No registry-url here: it writes an .npmrc that needs NODE_AUTH_TOKEN,
-      # which this workflow no longer carries.
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - name: Require the tagged commit to be on master
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status="$(gh api "repos/$GITHUB_REPOSITORY/compare/master...$GITHUB_SHA" --jq .status)"
+          if [ "$status" != "identical" ] && [ "$status" != "behind" ]; then
+            echo "::error::$GITHUB_REF_NAME points at $GITHUB_SHA, which is not on master ($status). Tag a commit on master." >&2
+            exit 1
+          fi
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
         with:
-           node-version: 22
-           registry-url: https://registry.npmjs.org/
+          node-version: 24.x
 
-      - name: Enable Corepack and Set Yarn Version
+      # No `registry-url` here on purpose: actions/setup-node then writes
+      # //registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN} into a temp .npmrc and
+      # exports a placeholder token. npm then treats that token as the auth for
+      # the publish and skips the OIDC exchange, so the publish fails with a
+      # misleading E404. Trusted publishing needs npm to find no token at all.
+      - name: Upgrade npm to a version that supports Trusted Publishers
         run: |
-          corepack enable
-          corepack prepare yarn@4.x --activate
+          npm install -g npm@11
+          npm --version
 
-      - name: Install Dependencies
-        run: yarn install --no-immutable
-
-      # A tag push carries its own tag name; a manual run has to derive it from
-      # package.json so the GitHub release still lands on a v* tag.
-      - name: Resolve release tag
-        id: release
+      - name: Verify tag matches package version
+        if: startsWith(github.ref, 'refs/tags/')
         run: |
-          version="$(node -p "require('./package.json').version")"
-          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            tag="${GITHUB_REF_NAME}"
-            if [ "${tag}" != "v${version}" ]; then
-              echo "Tag ${tag} does not match package.json version ${version}" >&2
+          pkg_version="$(node -p "require('./packages/baileys/package.json').version")"
+          if [[ "$GITHUB_REF_NAME" != "v$pkg_version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match baileys package version $pkg_version."
+            exit 1
+          fi
+
+      # rc / beta / alpha -> that dist-tag; stable -> latest. Avoids clobbering `latest` with a prerelease.
+      - name: Resolve npm dist-tag from version
+        id: dist_tag
+        run: |
+          tag=$(node -p "const v=require('./packages/baileys/package.json').version; const m=v.match(/-([a-zA-Z]+)/); m?m[1]:'latest';")
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Publishing with dist-tag: $tag"
+
+      - name: Build @khafaxyz2010/baileys
+        run: pnpm --filter @khafaxyz2010/baileys build
+
+      # npm publish does NOT rewrite the `workspace:` protocol (only pnpm/yarn do), so the
+      # published manifest would keep `workspace:^` literally and be uninstallable.
+      - name: Pin workspace deps for publish
+        working-directory: packages/baileys
+        run: |
+          # The workspace dependency keys are the same as the npm package names,
+          # so take (package, version) and pin the matching dependency entry.
+          pin() {
+            local pkg="$1" version="$2"
+            if ! npm view "${pkg}@${version}" version >/dev/null 2>&1; then
+              echo "::error::${pkg}@${version} is not published on npm. Publish it first." >&2
               exit 1
             fi
-          else
-            tag="v${version}"
-          fi
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
-          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+            npx json -I -f package.json -e "this.dependencies['${pkg}']='^${version}'"
+            echo "Pinned ${pkg} -> ^${version}"
+          }
+          pin baileys-core "$(node -p "require('../core/package.json').version")"
+          pin protococktail "$(node -p "require('../proto/package.json').version")"
+          pin libsignal "$(node -p "require('../libsignal/package.json').version")"
 
-      # prepack runs the build, so lib/ inside the tarball is always current.
-      # Authenticates through trusted publishing: npm exchanges the workflow's
-      # OIDC token (needs id-token: write above) for a short-lived credential, so
-      # there is no NPM_TOKEN to rotate. Requires a trusted publisher on
-      # npmjs.com for this package pointing at KhafaXObsidianJago2010/baileys and this
-      # workflow file, with direct publishing allowed.
-      - name: Publish to npm
-        run: npm publish --access public --tag khafa
+      - name: Publish in NPM (as `@khafaxyz2010/baileys`)
+        working-directory: packages/baileys
         env:
-         NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-
-      - name: Pack release asset
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          yarn pack
-          mv ./*.tgz khafapedia-baileys.tgz
-
-      - name: Create GitHub release
-        uses: meeDamian/github-release@2.0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          tag: ${{ steps.release.outputs.tag }}
-          commitish: ${{ github.sha }}
-          name: ${{ steps.release.outputs.tag }}
-          body: Fork release of @khafaxyz2010/baileys ${{ steps.release.outputs.version }}
-          files: khafapedia-baileys.tgz
-          gzip: folders
-          allow_override: true
+          # Drop any inherited token so npm uses the GitHub OIDC exchange.
+          unset NODE_AUTH_TOKEN
+          if [ -n "$NPM_CONFIG_USERCONFIG" ]; then
+            sed -i '/_authToken/d' "$NPM_CONFIG_USERCONFIG"
+          fi
+          tag="${{ steps.dist_tag.outputs.tag }}"
+          # Trusted publishing is tried first. The registry still refuses repos
+          # that use immutable OIDC subject claims (npm/cli#9969), so a rejected
+          # exchange falls back to a granular token, scoped to this package.
+          if npm publish --access public --provenance --tag "$tag"; then
+            exit 0
+          fi
+          echo "::warning::The OIDC publish failed. Retrying with the NPM_TOKEN secret."
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "::error::OIDC was refused and no NPM_TOKEN secret is set. Add a granular token with publish access to @khafaxyz2010/baileys." >&2
+            exit 1
+          fi
+          npm config set "//registry.npmjs.org/:_authToken" "$NPM_TOKEN" --location user
+          npm publish --access public --provenance --tag "$tag"
