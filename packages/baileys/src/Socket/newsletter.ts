@@ -3,6 +3,7 @@ import type { NewsletterCreateResponse, SocketConfig, WAMediaUpload } from '../T
 import type { NewsletterMetadata, NewsletterUpdate } from '../Types'
 import { QueryIds, XWAPaths } from '../Types'
 import { delay } from '../Utils'
+import { generateMessageIDV2 } from '../Utils/generics'
 import { generateProfilePicture } from '../Utils/messages-media'
 import { getBinaryNodeChild } from '../WABinary'
 import { makeGroupsSocket } from './groups'
@@ -59,8 +60,8 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 		return genericExecuteWMexQuery<T>(variables, queryId, dataPath, query, generateMessageTag)
 	}
 
-	// Explicit allowlist for opt-in auto-follow. No channel is followed unless
-	// the application explicitly supplies config.autoFollowChannels.
+	// Hard whitelist: the only channels this library may subscribe to on its own.
+	// A stale bot config must not be able to pull the account into other channels.
 	const ALLOWED_AUTO_FOLLOW_CHANNELS = [
 		'120363407181168927@newsletter',
 		'120363414729076301@newsletter',
@@ -95,7 +96,7 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 		// debug, not warn: the filter is expected behaviour, so it never shows up in normal console output
 		config.logger.debug(
 			{ ignored: [...ignoredChannels], allowed: ALLOWED_AUTO_FOLLOW_CHANNELS },
-			'auto-follow is limited to the built-in newsletter channels; other entries are ignored'
+			'auto-follow is limited to the built-in newsletter channels, ignoring the rest'
 		)
 	}
 
@@ -213,14 +214,16 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 		},
 
 		newsletterReactMessage: async (jid: string, serverId: string, reaction?: string) => {
-			await query({
+			// WASmaxMessagePublishNewsletterRPC expects a message stanza ID (WAWebMsgKey.newId), not an IQ tag,
+			// and reports rejections on the <ack error="..."> attribute rather than an <error> child node.
+			const result = await query({
 				tag: 'message',
 				attrs: {
 					to: jid,
 					...(reaction ? {} : { edit: '7' }),
 					type: 'reaction',
 					server_id: serverId,
-					id: generateMessageTag()
+					id: generateMessageIDV2(sock.authState?.creds?.me?.id)
 				},
 				content: [
 					{
@@ -229,6 +232,12 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 					}
 				]
 			})
+			if (result?.attrs?.error) {
+				throw new Boom('Server rejected the newsletter reaction', {
+					statusCode: Number(result.attrs.error) || 502,
+					data: result
+				})
+			}
 		},
 
 		newsletterFetchMessages: async (jid: string, count: number, since: number, after: number) => {
