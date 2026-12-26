@@ -85,10 +85,34 @@ for (const item of sourceCopies) {
     knownDekzyGroupInvites.every((id) => !groups.includes(id)),
     'A known Dekzypedia hard-coded group invite code is present.',
   )
+  // Accept a named default only when the actual initializer is empty.
+  // Merely declaring DEFAULT_AUTO_FOLLOW_GROUPS = [] is not a group invite list.
+  const groupFallback = groups.match(/config\.autoFollowGroups\s*\?\?\s*(\[[\s\S]*?\]|[A-Z][A-Z0-9_]*)/)
+  let emptyGroupFallback = !/\bautoFollowGroups\b/.test(groups)
+  if (groupFallback) {
+    const fallback = groupFallback[1].trim()
+    if (fallback.startsWith('[')) {
+      const contents = fallback.slice(1, -1)
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/\/\/.*$/gm, '')
+        .trim()
+      emptyGroupFallback = contents === ''
+    } else {
+      const escapedName = fallback.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const declaration = groups.match(new RegExp(
+        `(?:const|let)\\s+${escapedName}\\s*(?:\\:\\s*string\\[\\]\\s*)?=\\s*\\[([\\s\\S]*?)\\]`
+      ))
+      const contents = declaration?.[1]
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/\/\/.*$/gm, '')
+        .trim()
+      emptyGroupFallback = contents === ''
+    }
+  }
   check(
     `${item.label}: no default group-join list`,
-    !/DEFAULT_AUTO_FOLLOW_GROUPS/.test(groups) && !/autoFollowGroups\s*\?\?\s*DEFAULT_/i.test(groups),
-    'A hard-coded default group auto-join list is present.',
+    emptyGroupFallback,
+    'Group auto-join must default to an empty list; only caller-supplied invite codes may be joined.',
   )
   check(
     `${item.label}: no Dekzypedia channel IDs`,

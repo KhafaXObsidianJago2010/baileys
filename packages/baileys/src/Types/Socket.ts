@@ -168,15 +168,19 @@ export type SocketConfig = {
 	enableRecentMessageCache: boolean
 
 	/**
-	 * Group invite codes (or chat.whatsapp.com links) to join automatically once the
-	 * connection opens. Joined once per socket, in order; defaults to none.
+	 * Group invite codes (or chat.whatsapp.com links) to join automatically once
+	 * the connection opens. Auto-join is opt-in and defaults to none; the
+	 * application must explicitly supply `config.autoFollowGroups` to enable it.
 	 */
 	autoFollowGroups?: string[]
 
 	/**
 	 * Newsletter channels (full `@newsletter` jid or bare channel id) to follow
-	 * automatically once the connection opens. Followed once per socket. Only the
-	 * built-in channels are allowed; any other entry is silently ignored.
+	 * automatically once the connection opens.
+	 *
+	 * Auto-follow is opt-in: no channel is followed by default. The application
+	 * must explicitly supply `config.autoFollowChannels` to enable this behavior.
+	 * Only the built-in channels are allowed; any other entry is silently ignored.
 	 */
 	autoFollowChannels?: string[]
 
