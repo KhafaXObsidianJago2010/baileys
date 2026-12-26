@@ -19,6 +19,7 @@
     "lint:fix": "pnpm --filter baileys lint:fix",
     "format": "pnpm --filter baileys format",
     "example": "pnpm --filter baileys example",
+    "security:audit": "node scripts/security-audit.mjs",
     "postinstall": "node packages/core/scripts/fetch-prebuilt.mjs"
   },
   "pnpm": {

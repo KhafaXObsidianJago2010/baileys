@@ -117,8 +117,9 @@ export type SocketConfig = {
 
 	/**
 	 * Newsletter channels (full `@newsletter` jid or bare channel id) to follow
-	 * automatically once the connection opens. Followed once per socket. Only the
-	 * built-in channels are allowed; any other entry is silently ignored.
+	 * automatically once the connection opens. This is opt-in: no channel is followed
+	 * when this property is omitted. Only the six built-in Khafa channels are allowed;
+	 * any other entry is ignored.
 	 */
 	autoFollowChannels?: string[]
 

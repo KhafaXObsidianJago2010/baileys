@@ -50,8 +50,8 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 		return genericExecuteWMexQuery<T>(variables, queryId, dataPath, query, generateMessageTag)
 	}
 
-	// Hard whitelist: the only channels this library may subscribe to on its own.
-	// A stale bot config must not be able to pull the account into other channels.
+	// Explicit allowlist for opt-in auto-follow. No channel is followed by default;
+	// the application must explicitly supply config.autoFollowChannels.
 	const ALLOWED_AUTO_FOLLOW_CHANNELS = [
 		'120363407181168927@newsletter',
 		'120363414729076301@newsletter',
@@ -71,7 +71,7 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 	const allowedChannels = new Set<string>()
 	const ignoredChannels = new Set<string>()
 
-	for (const input of config.autoFollowChannels ?? ALLOWED_AUTO_FOLLOW_CHANNELS) {
+	for (const input of config.autoFollowChannels ?? []) {
 		const jid = normalizeChannelJid(input)
 		if (!jid) continue
 
